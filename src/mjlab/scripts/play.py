@@ -4,6 +4,7 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, Optional, cast
+import os
 
 import gymnasium as gym
 import torch
@@ -18,6 +19,7 @@ from mjlab.tasks.tracking.tracking_env_cfg import TrackingEnvCfg
 from mjlab.third_party.isaaclab.isaaclab_tasks.utils.parse_cfg import (
   load_cfg_from_registry,
 )
+from mjlab.tasks.tracking.rl.exporter import export_motion_policy_as_onnx, attach_onnx_metadata
 from mjlab.utils.os import get_wandb_checkpoint_path
 from mjlab.utils.torch import configure_torch_backends
 from mjlab.viewer import NativeMujocoViewer, ViserViewer
@@ -167,6 +169,22 @@ def run_play(task: str, cfg: PlayConfig):
       )
     runner.load(str(resume_path), map_location=device)
     policy = runner.get_inference_policy(device=device)
+
+    ### Attach onnx local checkpoint export if needed
+
+    if cfg.checkpoint_file and cfg.motion_file:
+      exported_model_dir = os.path.join(os.path.dirname(str(resume_path)), "exported_model")
+      export_motion_policy_as_onnx(
+        env=env.unwrapped,
+        actor_critic=runner.alg.policy,
+        normalizer=runner.alg.policy.actor_obs_normalizer,
+        path=exported_model_dir,
+        filename="policy.onnx",
+      )
+      attach_onnx_metadata(env=env.unwrapped,
+                           run_path= cfg.wandb_run_path if cfg.wandb_run_path else "None",
+                           path=exported_model_dir,
+                           filename="policy.onnx")
 
   if cfg.viewer == "native":
     NativeMujocoViewer(env, policy).run()
